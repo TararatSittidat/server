@@ -30,6 +30,12 @@ export const register = async (req, res) => {
       });
     }
 
+    if (typeof password !== "string" || password.length < 8) {
+  return res.status(400).json({
+    message: "รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร"
+  });
+}
+
     const hashedPassword = await bcrypt.hash(password, 10);
 
     const user = await prisma.user.create({
@@ -97,6 +103,14 @@ export const login = async (req, res) => {
         message: "อีเมลหรือรหัสผ่านไม่ถูกต้อง"
       });
     }
+
+     if (!process.env.JWT_SECRET) {
+  console.error("JWT_SECRET is missing");
+
+  return res.status(500).json({
+    message: "ระบบยังไม่ได้ตั้งค่า JWT_SECRET"
+  });
+}
 
     const token = jwt.sign(
       {

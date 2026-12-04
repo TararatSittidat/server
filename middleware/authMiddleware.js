@@ -1,46 +1,45 @@
 
-import prisma from "../config/prisma.js";
 import jwt from "jsonwebtoken";
+import prisma from "../config/prisma.js";
 
 // ตรวจสอบ Token
-export const authCheck = (req, res, next) => {
+export const authCheck = async (req, res, next) => {
   try {
     const authHeader = req.headers.authorization;
 
-    if (!authHeader?.startsWith("Bearer ")) {
+    if (!authHeader || !authHeader.startsWith("Bearer ")) {
       return res.status(401).json({
         message: "กรุณาเข้าสู่ระบบ"
       });
     }
 
-    if (!process.env.JWT_SECRET) {
-      console.error("JWT_SECRET is missing");
-
-      return res.status(500).json({
-        message: "ระบบยังไม่ได้ตั้งค่า JWT_SECRET"
-      });
-    }
-
-    const token = authHeader.slice(7);
+    const token = authHeader.split(" ")[1];
 
     const decoded = jwt.verify(
       token,
-      process.env.JWT_SECRET,
-      { algorithms: ["HS256"] }
+      process.env.JWT_SECRET
     );
 
-    if (
-      typeof decoded !== "object" ||
-      !Number.isInteger(decoded.userID)
-    ) {
+    const user = await prisma.user.findUnique({
+      where: {
+        userID: decoded.userID
+      },
+      select: {
+        userID: true,
+        username: true,
+        email: true,
+        role: true
+      }
+    });
+
+    if (!user) {
       return res.status(401).json({
-        message: "Token ไม่ถูกต้อง"
+        message: "ไม่พบผู้ใช้งาน"
       });
     }
 
-    req.user = decoded;
-
-    return next();
+    req.user = user;
+    next();
 
   } catch (error) {
     return res.status(401).json({
@@ -53,35 +52,31 @@ export const authCheck = (req, res, next) => {
 // ตรวจสอบสิทธิ์ Admin
 export const adminCheck = async (req, res, next) => {
   try {
-    const user = await prisma.user.findUnique({
-      where: {
-        userID: req.user.userID
-      },
-      select: {
-        role: true,
-        admin: {
-          select: {
-            adminID: true
-          }
-        }
-      }
-    });
-
-    if (!user || user.role !== "admin" || !user.admin) {
+    if (!req.user || req.user.role !== "admin") {
       return res.status(403).json({
-        message: "คุณไม่มีสิทธิ์เข้าถึงส่วน Admin"
+        message: "ไม่มีสิทธิ์เข้าถึง เฉพาะ Admin เท่านั้น"
       });
     }
 
-    req.admin = user.admin;
+    const admin = await prisma.admin.findUnique({
+      where: {
+        userID: req.user.userID
+      }
+    });
 
-    return next();
+    if (!admin) {
+      return res.status(403).json({
+        message: "ไม่พบข้อมูลผู้ดูแลระบบ"
+      });
+    }
+
+    next();
 
   } catch (error) {
-    console.error("Admin Check Error:", error);
+    console.error("Admin middleware error:", error);
 
-    return res.status(500).json({
-      message: "ไม่สามารถตรวจสอบสิทธิ์ Admin ได้"
+    res.status(500).json({
+      message: "ตรวจสอบสิทธิ์ Admin ไม่สำเร็จ"
     });
   }
 };
@@ -90,36 +85,32 @@ export const adminCheck = async (req, res, next) => {
 // ตรวจสอบสิทธิ์ Seller
 export const sellerCheck = async (req, res, next) => {
   try {
-    const user = await prisma.user.findUnique({
-      where: {
-        userID: req.user.userID
-      },
-      select: {
-        role: true,
-        seller: {
-          select: {
-            sellerID: true,
-            shopName: true
-          }
-        }
-      }
-    });
-
-    if (!user || user.role !== "seller" || !user.seller) {
+    if (!req.user || req.user.role !== "seller") {
       return res.status(403).json({
-        message: "คุณไม่มีสิทธิ์เข้าถึงส่วน Seller"
+        message: "ไม่มีสิทธิ์เข้าถึง เฉพาะ Seller เท่านั้น"
       });
     }
 
-    req.seller = user.seller;
+    const seller = await prisma.seller.findUnique({
+      where: {
+        userID: req.user.userID
+      }
+    });
 
-    return next();
+    if (!seller) {
+      return res.status(403).json({
+        message: "ไม่พบข้อมูลผู้ขาย"
+      });
+    }
+
+    req.seller = seller;
+    next();
 
   } catch (error) {
-    console.error("Seller Check Error:", error);
+    console.error("Seller middleware error:", error);
 
-    return res.status(500).json({
-      message: "ไม่สามารถตรวจสอบสิทธิ์ Seller ได้"
+    res.status(500).json({
+      message: "ตรวจสอบสิทธิ์ Seller ไม่สำเร็จ"
     });
   }
 };
